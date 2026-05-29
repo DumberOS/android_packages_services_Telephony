@@ -17,7 +17,8 @@
 <!-- Layout for the emergency dialer; see EmergencyDialer.java. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:descendantFocusability="blocksDescendants">
 
     <!-- Emergency dialer shortcuts layout-->
     <FrameLayout
@@ -25,6 +26,7 @@
         android:accessibilityPaneTitle="@string/emergencyDialerIconLabel"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:descendantFocusability="blocksDescendants"
         android:visibility="gone">
         <LinearLayout
             android:layout_width="match_parent"
@@ -59,6 +61,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:paddingBottom="@dimen/dialpad_bottom_padding"
+        android:descendantFocusability="blocksDescendants"
         android:visibility="visible">
         <LinearLayout
             android:layout_width="match_parent"
@@ -70,9 +73,8 @@
             <Space
                 android:id="@+id/emergency_info_dialpad_spacer"
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"/>
-            <include layout="@layout/dialpad_view_unthemed"
+                android:layout_height="@dimen/emergency_info_dialpad_spacing"/>
+            <include layout="@layout/emergency_dialpad_view_unthemed"
                      android:layout_height="wrap_content"
                      android:layout_width="match_parent"
                      android:theme="?attr/dialpadTheme" />

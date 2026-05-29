@@ -218,7 +218,6 @@ public class EmergencyShortcutButton extends FrameLayout implements View.OnClick
         reveal.start();
 
         postDelayed(mCancelSelectedButtonRunnable, HIDE_DELAY);
-        mConfirmView.requestFocus();
     }
 
     private void hideSelectedButton() {
@@ -245,8 +244,6 @@ public class EmergencyShortcutButton extends FrameLayout implements View.OnClick
             }
         });
         reveal.start();
-
-        mCallNumberInfoView.requestFocus();
     }
 
     private final Runnable mCancelSelectedButtonRunnable = new Runnable() {

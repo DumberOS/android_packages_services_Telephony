@@ -277,6 +277,10 @@
         <item name="dialpad_delete_padding">16dp</item>
     </style>
 
+    <style name="EmergencyDialpadKeyButtonStyle" parent="DialpadKeyButtonStyle">
+        <item name="android:minHeight">@dimen/emergency_dialpad_key_height</item>
+    </style>
+
     <style name="EmergencyDialerAlertDialogTheme"
            parent="@android:style/Theme.Material.Dialog">
         <item name="android:forceDarkAllowed">true</item>

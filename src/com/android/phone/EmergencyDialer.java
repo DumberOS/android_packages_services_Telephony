@@ -140,6 +140,7 @@ public class EmergencyDialer extends Activity implements View.OnClickListener,
 
     /** Stream type used to play the DTMF tones off call, and mapped to the volume control keys */
     private static final int DIAL_TONE_STREAM_TYPE = AudioManager.STREAM_DTMF;
+    private static final int INVALID_DTMF_TONE = -1;
 
     private static final int BAD_EMERGENCY_NUMBER_DIALOG = 0;
 
@@ -287,10 +288,12 @@ public class EmergencyDialer extends Activity implements View.OnClickListener,
 
         mDigits = (ResizingTextEditText) findViewById(R.id.digits);
         mDigits.setKeyListener(DialerKeyListener.getInstance());
-        mDigits.setOnClickListener(this);
         mDigits.setOnKeyListener(this);
         mDigits.setLongClickable(false);
         mDigits.setInputType(InputType.TYPE_NULL);
+        mDigits.setFocusable(false);
+        mDigits.setFocusableInTouchMode(false);
+        mDigits.setCursorVisible(false);
         mDefaultDigitsTextSize = mDigits.getScaledTextSize();
         maybeAddNumberFormatting();
 
@@ -369,6 +372,8 @@ public class EmergencyDialer extends Activity implements View.OnClickListener,
         if (mShortcutViewConfig.isEnabled()) {
             setupEmergencyShortcutsView();
         }
+
+        disableViewFocus(findViewById(android.R.id.content));
     }
 
     @Override
@@ -430,11 +435,8 @@ public class EmergencyDialer extends Activity implements View.OnClickListener,
 
     @Override
     public void onBackPressed() {
-        // If shortcut view is enabled and Dialpad view is visible, pressing the back key will
-        // back to display EmergencyShortcutView view. Otherwise, it would finish the activity.
-        if (mShortcutViewConfig.isEnabled() && mDialpadView != null
-                && mDialpadView.getVisibility() == View.VISIBLE) {
-            switchView(mEmergencyShortcutView, mDialpadView, true);
+        if (mDigits != null && mDigits.length() > 0) {
+            removeLastDigitIfPossible();
             return;
         }
         super.onBackPressed();
@@ -444,29 +446,223 @@ public class EmergencyDialer extends Activity implements View.OnClickListener,
      * handle key events
      */
     @Override
-    public boolean onKeyDown(int keyCode, KeyEvent event) {
-        switch (keyCode) {
-            // Happen when there's a "Call" hard button.
-            case KeyEvent.KEYCODE_CALL: {
-                if (TextUtils.isEmpty(mDigits.getText().toString())) {
-                    // if we are adding a call from the InCallScreen and the phone
-                    // number entered is empty, we just close the dialer to expose
-                    // the InCallScreen under it.
-                    finish();
-                } else {
-                    // otherwise, we place the call.
-                    placeCall();
-                }
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (event.getKeyCode() == KeyEvent.KEYCODE_CALL) {
+                return handleCallKeyDown();
+            }
+            if (handleDialerKeyDown(event)) {
                 return true;
             }
         }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_CALL) {
+            return handleCallKeyDown();
+        }
         return super.onKeyDown(keyCode, event);
+    }
+
+    private boolean handleCallKeyDown() {
+        if (TextUtils.isEmpty(mDigits.getText().toString())) {
+            // if we are adding a call from the InCallScreen and the phone
+            // number entered is empty, we just close the dialer to expose
+            // the InCallScreen under it.
+            finish();
+        } else {
+            // otherwise, we place the call.
+            placeCall();
+        }
+        return true;
     }
 
     private void keyPressed(int keyCode) {
         mDigits.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
         KeyEvent event = new KeyEvent(KeyEvent.ACTION_DOWN, keyCode);
         mDigits.onKeyDown(keyCode, event);
+    }
+
+    private boolean handleDialerKeyDown(KeyEvent event) {
+        final int normalizedKeyCode = normalizeDialerKeyCode(event);
+        if (normalizedKeyCode == KeyEvent.KEYCODE_UNKNOWN) {
+            return false;
+        }
+
+        if (normalizedKeyCode == KeyEvent.KEYCODE_DEL && isShortcutViewVisible()
+                && mDigits.length() == 0) {
+            return false;
+        }
+
+        if (isShortcutViewVisible()) {
+            if (normalizedKeyCode != KeyEvent.KEYCODE_DEL) {
+                mDigits.getText().clear();
+            }
+            switchView(mDialpadView, mEmergencyShortcutView, true);
+        }
+
+        final int tone = keyCodeToDtmfTone(normalizedKeyCode);
+        if (tone != INVALID_DTMF_TONE) {
+            playTone(tone);
+        }
+        keyPressed(normalizedKeyCode);
+        return true;
+    }
+
+    static int normalizeDialerKeyCode(KeyEvent event) {
+        if (event == null) {
+            return KeyEvent.KEYCODE_UNKNOWN;
+        }
+
+        final int normalizedKeyCode = normalizeDialerKeyCode(event.getKeyCode());
+        if (normalizedKeyCode != KeyEvent.KEYCODE_UNKNOWN) {
+            return normalizedKeyCode;
+        }
+
+        char dialerChar = event.getNumber();
+        if (dialerChar == 0) {
+            dialerChar = (char) event.getUnicodeChar();
+        }
+        if (dialerChar == 0) {
+            dialerChar = event.getDisplayLabel();
+        }
+        return normalizeDialerChar(dialerChar);
+    }
+
+    static int normalizeDialerKeyCode(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_0:
+            case KeyEvent.KEYCODE_1:
+            case KeyEvent.KEYCODE_2:
+            case KeyEvent.KEYCODE_3:
+            case KeyEvent.KEYCODE_4:
+            case KeyEvent.KEYCODE_5:
+            case KeyEvent.KEYCODE_6:
+            case KeyEvent.KEYCODE_7:
+            case KeyEvent.KEYCODE_8:
+            case KeyEvent.KEYCODE_9:
+            case KeyEvent.KEYCODE_STAR:
+            case KeyEvent.KEYCODE_POUND:
+            case KeyEvent.KEYCODE_DEL:
+                return keyCode;
+            case KeyEvent.KEYCODE_NUMPAD_0:
+                return KeyEvent.KEYCODE_0;
+            case KeyEvent.KEYCODE_NUMPAD_1:
+                return KeyEvent.KEYCODE_1;
+            case KeyEvent.KEYCODE_NUMPAD_2:
+                return KeyEvent.KEYCODE_2;
+            case KeyEvent.KEYCODE_NUMPAD_3:
+                return KeyEvent.KEYCODE_3;
+            case KeyEvent.KEYCODE_NUMPAD_4:
+                return KeyEvent.KEYCODE_4;
+            case KeyEvent.KEYCODE_NUMPAD_5:
+                return KeyEvent.KEYCODE_5;
+            case KeyEvent.KEYCODE_NUMPAD_6:
+                return KeyEvent.KEYCODE_6;
+            case KeyEvent.KEYCODE_NUMPAD_7:
+                return KeyEvent.KEYCODE_7;
+            case KeyEvent.KEYCODE_NUMPAD_8:
+                return KeyEvent.KEYCODE_8;
+            case KeyEvent.KEYCODE_NUMPAD_9:
+                return KeyEvent.KEYCODE_9;
+            default:
+                return KeyEvent.KEYCODE_UNKNOWN;
+        }
+    }
+
+    static int normalizeDialerChar(char c) {
+        if (c == 0) {
+            return KeyEvent.KEYCODE_UNKNOWN;
+        }
+
+        final char converted = PhoneNumberUtils.convertKeypadLettersToDigits(
+                String.valueOf(c)).charAt(0);
+        switch (converted) {
+            case '0':
+                return KeyEvent.KEYCODE_0;
+            case '1':
+                return KeyEvent.KEYCODE_1;
+            case '2':
+                return KeyEvent.KEYCODE_2;
+            case '3':
+                return KeyEvent.KEYCODE_3;
+            case '4':
+                return KeyEvent.KEYCODE_4;
+            case '5':
+                return KeyEvent.KEYCODE_5;
+            case '6':
+                return KeyEvent.KEYCODE_6;
+            case '7':
+                return KeyEvent.KEYCODE_7;
+            case '8':
+                return KeyEvent.KEYCODE_8;
+            case '9':
+                return KeyEvent.KEYCODE_9;
+            case '*':
+                return KeyEvent.KEYCODE_STAR;
+            case '#':
+                return KeyEvent.KEYCODE_POUND;
+            default:
+                return KeyEvent.KEYCODE_UNKNOWN;
+        }
+    }
+
+    static int keyCodeToDtmfTone(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_1:
+                return ToneGenerator.TONE_DTMF_1;
+            case KeyEvent.KEYCODE_2:
+                return ToneGenerator.TONE_DTMF_2;
+            case KeyEvent.KEYCODE_3:
+                return ToneGenerator.TONE_DTMF_3;
+            case KeyEvent.KEYCODE_4:
+                return ToneGenerator.TONE_DTMF_4;
+            case KeyEvent.KEYCODE_5:
+                return ToneGenerator.TONE_DTMF_5;
+            case KeyEvent.KEYCODE_6:
+                return ToneGenerator.TONE_DTMF_6;
+            case KeyEvent.KEYCODE_7:
+                return ToneGenerator.TONE_DTMF_7;
+            case KeyEvent.KEYCODE_8:
+                return ToneGenerator.TONE_DTMF_8;
+            case KeyEvent.KEYCODE_9:
+                return ToneGenerator.TONE_DTMF_9;
+            case KeyEvent.KEYCODE_0:
+                return ToneGenerator.TONE_DTMF_0;
+            case KeyEvent.KEYCODE_POUND:
+                return ToneGenerator.TONE_DTMF_P;
+            case KeyEvent.KEYCODE_STAR:
+                return ToneGenerator.TONE_DTMF_S;
+            default:
+                return INVALID_DTMF_TONE;
+        }
+    }
+
+    private boolean isShortcutViewVisible() {
+        return mShortcutViewConfig.isEnabled() && mEmergencyShortcutView != null
+                && mEmergencyShortcutView.getVisibility() == View.VISIBLE;
+    }
+
+    private void disableViewFocus(View view) {
+        if (view == null) {
+            return;
+        }
+
+        view.clearFocus();
+        view.setFocusable(false);
+        view.setFocusableInTouchMode(false);
+        if (view instanceof TextView) {
+            ((TextView) view).setCursorVisible(false);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup viewGroup = (ViewGroup) view;
+            viewGroup.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            for (int i = 0; i < viewGroup.getChildCount(); i++) {
+                disableViewFocus(viewGroup.getChildAt(i));
+            }
+        }
     }
 
     @Override
@@ -527,9 +723,6 @@ public class EmergencyDialer extends Activity implements View.OnClickListener,
             placeCall();
             return;
         } else if (view.getId() == R.id.digits) {
-            if (mDigits.length() != 0) {
-                mDigits.setCursorVisible(true);
-            }
             return;
         } else if (view.getId() == R.id.floating_action_button_dialpad) {
             mDigits.getText().clear();
@@ -891,6 +1084,13 @@ public class EmergencyDialer extends Activity implements View.OnClickListener,
         }
     }
 
+    private void removeLastDigitIfPossible() {
+        final int length = mDigits.length();
+        if (length > 0) {
+            mDigits.getText().delete(length - 1, length);
+        }
+    }
+
     /**
      * Update the text-to-speech annotations in the edit field.
      */
@@ -1131,6 +1331,7 @@ public class EmergencyDialer extends Activity implements View.OnClickListener,
             hideView.setVisibility(View.GONE);
             displayView.setVisibility(View.VISIBLE);
         }
+
     }
 
     /**

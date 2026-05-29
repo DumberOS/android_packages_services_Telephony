@@ -241,7 +241,6 @@ public class EmergencyInfoGroup extends FrameLayout implements View.OnClickListe
         reveal.start();
 
         postDelayed(mCancelSelectedButtonRunnable, HIDE_DELAY_MS);
-        mEmergencyInfoConfirmButton.requestFocus();
     }
 
     private void hideSelectedButton() {
@@ -270,8 +269,6 @@ public class EmergencyInfoGroup extends FrameLayout implements View.OnClickListe
             }
         });
         reveal.start();
-
-        mEmergencyInfoButton.requestFocus();
     }
 
     private final Runnable mCancelSelectedButtonRunnable = new Runnable() {

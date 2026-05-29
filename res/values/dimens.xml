@@ -77,6 +77,12 @@
     <dimen name="emergency_dialer_digits_height">0px</dimen>
     <dimen name="dialpad_center_margin">3dp</dimen>
     <dimen name="dialpad_button_margin">3dp</dimen>
+    <dimen name="emergency_info_dialpad_spacing">0dp</dimen>
+    <dimen name="emergency_dialpad_digits_height">52dp</dimen>
+    <dimen name="emergency_dialpad_digits_text_size">32sp</dimen>
+    <dimen name="emergency_dialpad_space_above_keys">8dp</dimen>
+    <dimen name="emergency_dialpad_space_below_keys">4dp</dimen>
+    <dimen name="emergency_dialpad_key_height">56dp</dimen>
 
 
     <!-- Layout weight values for dialpad screen. These layouts will be used in one
@@ -182,7 +188,7 @@
     <!-- Height and vertical margin for the emergency information button. -->
     <dimen name="emergency_info_button_height">74dp</dimen>
     <dimen name="emergency_info_button_margin_top">32dp</dimen>
-    <dimen name="emergency_info_button_margin_bottom">37dp</dimen>
+    <dimen name="emergency_info_button_margin_bottom">12dp</dimen>
 
     <!-- The text size of emergency info name and hint -->
     <dimen name="emergency_info_name_text_size">16.9sp</dimen>
