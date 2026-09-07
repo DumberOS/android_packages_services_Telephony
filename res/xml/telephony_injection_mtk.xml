@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<injection
+    package="com.mediatek.internal.telephony.MtkTelephonyComponentFactory"
+    jar="/system/framework/mediatek-telephony-common.jar">
+    <components>
+        <!-- Stock MTK phone/data chain required for IMS PDN and IWLAN handover state. -->
+        <component>com.android.internal.telephony.TelephonyComponentFactory</component>
+        <component>com.android.internal.telephony.GsmCdmaPhone</component>
+        <component>com.android.internal.telephony.GsmCdmaCallTracker</component>
+        <component>com.android.internal.telephony.ServiceStateTracker</component>
+        <component>com.android.internal.telephony.imsphone.ImsPhone</component>
+        <component>com.android.internal.telephony.imsphone.ImsPhoneCallTracker</component>
+        <component>com.android.internal.telephony.uicc.UiccProfile</component>
+        <component>com.android.internal.telephony.data.PhoneSwitcher</component>
+        <component>com.android.internal.telephony.data.DataNetworkController</component>
+        <component>com.android.internal.telephony.data.DataProfileManager</component>
+    </components>
+</injection>

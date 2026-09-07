@@ -22,11 +22,13 @@ import android.app.Activity;
 import android.app.KeyguardManager;
 import android.app.ProgressDialog;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.content.res.XmlResourceParser;
 import android.media.AudioManager;
@@ -34,6 +36,7 @@ import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.AsyncResult;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.Message;
 import android.os.PersistableBundle;
 import android.os.PowerManager;
@@ -97,6 +100,12 @@ import java.util.List;
  */
 public class PhoneGlobals extends ContextWrapper {
     public static final String LOG_TAG = "PhoneGlobals";
+    private static final String MTK_IMS_STACK_PROPERTY = "sys.phh.stock_mtk_ims";
+    private static final String MTK_IMS_PACKAGE = "com.mediatek.ims";
+    private static final String[] MTK_IMS_COMPANION_PACKAGES = {
+            "com.mediatek.gbaservice",
+            "com.mediatek.telephony",
+    };
 
     /**
      * Phone app-wide debug level:
@@ -155,6 +164,18 @@ public class PhoneGlobals extends ContextWrapper {
     }
 
     private static PhoneGlobals sMe;
+
+    private final ServiceConnection mMtkImsEarlyConnection = new ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName name, IBinder service) {
+            Log.i(LOG_TAG, "Early MTK IMS service connected: " + name);
+        }
+
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            Log.w(LOG_TAG, "Early MTK IMS service disconnected: " + name);
+        }
+    };
 
     CallManager mCM;
     CallNotifier notifier;
@@ -500,9 +521,19 @@ public class PhoneGlobals extends ContextWrapper {
             // Initialize AnomalyReporter early so that it can be used
             AnomalyReporter.initialize(this);
 
+            boolean useMtkImsStack = SystemProperties.getBoolean(
+                    MTK_IMS_STACK_PROPERTY, false);
+            configureImsPackages(useMtkImsStack);
+
             // Inject telephony component factory if configured using other jars.
-            XmlResourceParser parser = getResources().getXml(R.xml.telephony_injection);
+            int injectionResource = useMtkImsStack
+                    ? R.xml.telephony_injection_mtk : R.xml.telephony_injection;
+            XmlResourceParser parser = getResources().getXml(injectionResource);
             TelephonyComponentFactory.getInstance().injectTheComponentFactory(parser);
+
+            if (useMtkImsStack) {
+                bindMtkImsServiceEarly();
+            }
 
             // Create DomainSelectionResolver always, but it MUST be initialized only when
             // the device supports AOSP domain selection architecture and
@@ -528,8 +559,7 @@ public class PhoneGlobals extends ContextWrapper {
             if (getPackageManager().hasSystemFeature(
                     PackageManager.FEATURE_TELEPHONY_IMS)) {
                 // Get the package name of the default IMS implementation.
-                String defaultImsMmtelPackage = getResources().getString(
-                        R.string.config_ims_mmtel_package);
+                String defaultImsMmtelPackage = MTK_IMS_PACKAGE;
                 String defaultImsRcsPackage = getResources().getString(
                         R.string.config_ims_rcs_package);
                 ImsResolver.make(this, defaultImsMmtelPackage,
@@ -811,6 +841,41 @@ public class PhoneGlobals extends ContextWrapper {
         }
         for (Phone phone : PhoneFactory.getPhones()) {
             phone.getServiceStateTracker().onAirplaneModeChanged(isAirplaneNewlyOn);
+        }
+    }
+
+    private void bindMtkImsServiceEarly() {
+        Intent intent = new Intent("android.telephony.ims.ImsService");
+        intent.setComponent(new ComponentName(
+                "com.mediatek.ims", "com.mediatek.ims.MtkDynamicImsService"));
+        try {
+            boolean bound = bindService(intent, mMtkImsEarlyConnection,
+                    Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT);
+            Log.i(LOG_TAG, "Early MTK IMS service bind requested: " + bound);
+        } catch (RuntimeException e) {
+            Log.e(LOG_TAG, "Unable to start MTK IMS service before modem initialization", e);
+        }
+    }
+
+    private void configureImsPackages(boolean useMtkImsStack) {
+        // Both implementations use com.mediatek.ims. The boot-time bind mount selects
+        // which APK owns that package, so it must stay enabled in either mode.
+        setImsPackageEnabled(MTK_IMS_PACKAGE, true);
+
+        for (String packageName : MTK_IMS_COMPANION_PACKAGES) {
+            setImsPackageEnabled(packageName, useMtkImsStack);
+        }
+    }
+
+    private void setImsPackageEnabled(String packageName, boolean enabled) {
+        try {
+            getPackageManager().setApplicationEnabledSetting(packageName,
+                    enabled ? PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                            : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP);
+        } catch (RuntimeException e) {
+            // IMS packages are optional until the selected implementation is exposed or installed.
+            Log.d(LOG_TAG, "Unable to set " + packageName + " enabled=" + enabled, e);
         }
     }
 

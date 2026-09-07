@@ -629,11 +629,32 @@
                 <action android:name="android.telephony.NetworkService" />
             </intent-filter>
         </service>
+        <service android:name="com.mediatek.internal.telephony.IWlanNetworkService"
+            android:exported="true"
+            android:permission="android.permission.BIND_TELEPHONY_NETWORK_SERVICE" >
+            <intent-filter>
+                <action android:name="android.telephony.NetworkService" />
+            </intent-filter>
+        </service>
         <service android:name="com.android.internal.telephony.data.CellularDataService"
             android:exported="true"
             android:permission="android.permission.BIND_TELEPHONY_DATA_SERVICE" >
             <intent-filter>
                 <action android:name="android.telephony.data.DataService" />
+            </intent-filter>
+        </service>
+        <service android:name="com.mediatek.internal.telephony.data.IwlanDataService"
+            android:exported="true"
+            android:permission="android.permission.BIND_TELEPHONY_DATA_SERVICE" >
+            <intent-filter>
+                <action android:name="android.telephony.data.DataService" />
+            </intent-filter>
+        </service>
+        <service android:name="com.mediatek.internal.telephony.data.MtkQualifiedNetworksService"
+            android:exported="true"
+            android:permission="android.permission.BIND_TELEPHONY_DATA_SERVICE" >
+            <intent-filter>
+                <action android:name="android.telephony.data.QualifiedNetworksService" />
             </intent-filter>
         </service>
 
