@@ -34,6 +34,7 @@ import android.content.res.XmlResourceParser;
 import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.AsyncResult;
 import android.os.Handler;
 import android.os.IBinder;
@@ -177,6 +178,7 @@ public class PhoneGlobals extends ContextWrapper {
         }
     };
 
+    private MtkWfcAirplaneModeHelper mMtkWfcAirplaneModeHelper;
     CallManager mCM;
     CallNotifier notifier;
     NotificationMgr notificationMgr;
@@ -898,8 +900,8 @@ public class PhoneGlobals extends ContextWrapper {
                 PhoneConstants.CELL_OFF_DUE_TO_AIRPLANE_MODE_FLAG);
         Settings.Global.putInt(getContentResolver(), Settings.Global.ENABLE_CELLULAR_ON_BOOT, 0);
         TelephonyProperties.airplane_mode_on(true); // true means int value 1
-        PhoneUtils.setRadioPower(false);
         clearCacheOnRadioOff();
+        applyAirplaneModeToRadio(true);
     }
 
     /** Clear fields on power off radio **/
@@ -918,7 +920,88 @@ public class PhoneGlobals extends ContextWrapper {
                 getContentResolver(), Settings.Global.CELL_ON, PhoneConstants.CELL_ON_FLAG);
         Settings.Global.putInt(getContentResolver(), Settings.Global.ENABLE_CELLULAR_ON_BOOT, 1);
         TelephonyProperties.airplane_mode_on(false); // false means int value 0
-        PhoneUtils.setRadioPower(true);
+        applyAirplaneModeToRadio(false);
+    }
+
+    private void applyAirplaneModeToRadio(boolean enabled) {
+        if (mMtkWfcAirplaneModeHelper != null) {
+            mMtkWfcAirplaneModeHelper.cancel();
+        }
+        if (!SystemProperties.getBoolean(MTK_IMS_STACK_PROPERTY, false)) {
+            PhoneUtils.setRadioPower(!enabled);
+            return;
+        }
+        Runnable changeRadioPower = () -> {
+            // The user or an emergency call may have changed the setting while
+            // the modem was acknowledging the Wi-Fi notification.
+            boolean currentMode = Settings.Global.getInt(getContentResolver(),
+                    Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
+            if (currentMode != enabled) {
+                return;
+            }
+            TelecomManager telecom = getSystemService(TelecomManager.class);
+            if (enabled && telecom != null && telecom.isInEmergencyCall()) {
+                getSystemService(ConnectivityManager.class).setAirplaneMode(false);
+                return;
+            }
+            if (!notifyMtkAirplaneModeChanged(enabled)) {
+                PhoneUtils.setRadioPower(!enabled);
+            }
+        };
+
+        if (SystemProperties.getInt("ro.vendor.md_auto_setup_ims", 0) == 1) {
+            WifiManager wifi = getSystemService(WifiManager.class);
+            Phone phone = PhoneFactory.getPhone(0);
+            boolean wifiEnabled = wifi != null && wifi.isWifiEnabled();
+            boolean needsPreparation = enabled && wifiEnabled
+                    && SystemProperties.getInt("persist.vendor.mtk.wfc.enable", 0) >= 1;
+            // Also synchronize when leaving airplane mode, including a rapid
+            // reversal of a still-pending entry notification.
+            if ((needsPreparation || (!enabled && mMtkWfcAirplaneModeHelper != null))
+                    && phone != null && phone.mCi != null
+                    && "com.mediatek.internal.telephony.MtkRIL"
+                            .equals(phone.mCi.getClass().getName())) {
+                if (mMtkWfcAirplaneModeHelper == null) {
+                    mMtkWfcAirplaneModeHelper = new MtkWfcAirplaneModeHelper(mHandler.getLooper());
+                }
+                mMtkWfcAirplaneModeHelper.prepare(
+                        phone, wifiEnabled, enabled, changeRadioPower);
+                return;
+            }
+        }
+        changeRadioPower.run();
+    }
+
+    /** Returns whether the stock RadioManager owns this radio power transition. */
+    private boolean notifyMtkAirplaneModeChanged(boolean enabled) {
+        if (!SystemProperties.getBoolean(MTK_IMS_STACK_PROPERTY, false)) {
+            return false;
+        }
+        try {
+            // Use the injected factory's loader so this is the same RadioManager
+            // instance initialized by PhoneFactory, even when its jar is not on the boot path.
+            TelephonyComponentFactory factory = TelephonyComponentFactory.getInstance().inject(
+                    TelephonyComponentFactory.class.getName());
+            Class<?> radioManagerClass = factory.getClass().getClassLoader().loadClass(
+                    "com.mediatek.internal.telephony.RadioManager");
+            Object radioManager = radioManagerClass.getMethod("getInstance").invoke(null);
+            if (radioManager == null) {
+                Log.w(LOG_TAG, "MTK RadioManager is not initialized; using platform radio power");
+                return false;
+            }
+            // Stock TeleService notifies RadioManager before changing radio power.
+            // It sends the modem's airplane-mode setting and coordinates Wi-Fi calling.
+            radioManagerClass.getMethod("notifyAirplaneModeChange", boolean.class)
+                    .invoke(radioManager, enabled);
+            boolean featuresDisabled = (Boolean) radioManagerClass
+                    .getMethod("isPowerOnFeatureAllClosed").invoke(null);
+            Log.i(LOG_TAG, "MTK airplane mode=" + enabled
+                    + ", RadioManager owns power=" + !featuresDisabled);
+            return !featuresDisabled;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            Log.e(LOG_TAG, "Unable to notify MTK RadioManager; using platform radio power", e);
+            return false;
+        }
     }
 
     private void maybeTurnCellOff(boolean isAirplaneNewlyOn) {
